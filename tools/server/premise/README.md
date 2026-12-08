@@ -15,9 +15,10 @@ token, and answers which declarations are most relevant to a goal.
 | `PUT /config` | `{index, model}` | `{ok}`: serve this database with this model; on failure the served pair is unchanged |
 | `POST /version` | `{modules}` | each module's cached version token, or `null` |
 | `POST /cache` | `{module, token, declarations: [{name, decl}]}` | `{ok}`: embed and store a module's declarations |
-| `POST /select` | `{goal, k, modules, declarations: [{name, decl}]}` | `[{name, score}]`: the goal's `k` best premises among the modules' cached declarations and the request's own `declarations` |
+| `POST /select` | `{goal, k, modules, declarations: [{name, decl}], local_bias}` | `[{name, score}]`: the goal's `k` best premises among the modules' cached declarations and the request's own `declarations` |
 
-Scores are cosine similarities; a name appears at most once. Requests run one at a time.
+Scores are cosine similarities, multiplied by `local_bias` (default 1) for the request's own
+`declarations`; a name appears at most once. Texts longer than the model's context keep their end. Requests run one at a time.
 
 The database (`premise-schema.hpp`) stores each module's version token and its declarations'
 embeddings as f16. The server holds all of it in memory and searches exactly.

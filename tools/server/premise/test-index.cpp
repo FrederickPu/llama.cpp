@@ -81,6 +81,9 @@ static void run(const std::filesystem::path & dir) {
                 "local declarations are searched too");
         require(names(index.search(y, {"B"}, {{"B.x", y}}, 10)) == std::vector<std::string>({"B.x", "shared"}),
                 "a local declaration and a cached one with the same name give one hit, the better one");
+        require(names(index.search(y, {"B"}, {{"local", {0.8f, 0.6f}}}, 10, 2.0f)) ==
+                std::vector<std::string>({"local", "shared", "B.x"}),
+                "local scores are multiplied by the bias");
         require(index.search(y, {"A"}, {}, 0).empty(), "k = 0 gives no hits");
 
         index.replace("A", "a2", {{"A.new", y}});

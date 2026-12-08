@@ -133,16 +133,13 @@ private:
 
     std::vector<llama_token> tokenize(const std::string & text) const {
         auto tokens = common_tokenize(ctx, text, /* add_special */ true, /* parse_special */ true);
-        // truncate to what one decode holds, keeping a final end-of-sequence token
+        // truncate to what one decode holds, keeping the end of the text and a leading begin-of-sequence token
         const llama_model * model = llama_get_model(ctx);
         const int max_tokens = std::max(1, std::min(llama_model_n_ctx_train(model), (int) llama_n_batch(ctx)));
-        if ((int) tokens.size() > max_tokens) {
-            const llama_vocab * vocab = llama_model_get_vocab(model);
-            const llama_token last = tokens.back();
-            tokens.resize(max_tokens);
-            if (last == llama_vocab_eos(vocab) || last == llama_vocab_sep(vocab)) {
-                tokens.back() = last;
-            }
+        const int excess = (int) tokens.size() - max_tokens;
+        if (excess > 0) {
+            const bool bos = tokens.front() == llama_vocab_bos(llama_model_get_vocab(model));
+            tokens.erase(tokens.begin() + bos, tokens.begin() + bos + excess);
         }
         if (tokens.empty()) {
             throw std::runtime_error("tokenization produced no tokens");
@@ -237,15 +234,15 @@ static json handle_cache(const json & body) {
     return {{"ok", true}};
 }
 
-// POST /select {goal, k, modules, declarations} -> [{name, score}]: the goal's k best premises
-// among the modules' cached declarations and the request's own
+// POST /select {goal, k, modules, declarations, local_bias} -> [{name, score}]: the goal's k best
+// premises among the modules' cached declarations and the request's own
 static json handle_select(const json & body) {
     const premise_index & idx = index();
     const auto query = g.model->embed({body.at("goal").get<std::string>()})[0];
     const auto locals = embed_declarations(body, /* cached */ true);
     json hits = json::array();
     for (const auto & hit : idx.search(query, body.value("modules", std::vector<std::string>()), locals,
-                                       body.value("k", 5))) {
+                                       body.value("k", 5), body.value("local_bias", 1.0f))) {
         hits.push_back({{"name", hit.name}, {"score", hit.score}});
     }
     return hits;

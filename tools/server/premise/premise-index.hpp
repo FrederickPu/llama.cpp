@@ -104,9 +104,10 @@ struct premise_index {
         modules[module] = std::move(entry);
     }
 
-    // the k best-scoring declarations among `modules` and `locals`, one per name
+    // the k best-scoring declarations among `modules` and `locals`, one per name;
+    // the scores of `locals` are multiplied by `local_bias`
     std::vector<hit> search(const std::vector<float> & query, const std::vector<std::string> & selected,
-                            const std::vector<decl> & locals, int k) const {
+                            const std::vector<decl> & locals, int k, float local_bias = 1.0f) const {
         validate(query, "query embedding");
         if (k <= 0) {
             return {};
@@ -134,7 +135,7 @@ struct premise_index {
         }
         for (const auto & local : locals) {
             validate(local.embedding, "local embedding");
-            offer(dot(query.data(), local.embedding.data()), local.name);
+            offer(local_bias * dot(query.data(), local.embedding.data()), local.name);
         }
 
         std::vector<scored> ranked;
