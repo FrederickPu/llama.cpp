@@ -76,31 +76,23 @@ struct premise_model {
         const size_t n_batch = llama_n_batch(ctx);
         const size_t n_seq_max = llama_n_seq_max(ctx);
         std::vector<std::vector<float>> out(texts.size(), std::vector<float>(dim));
-        llama_batch batch = llama_batch_init((int32_t) n_batch, 0, 1);
-        try {
-            for (size_t begin = 0, end; begin < seqs.size(); begin = end) {
-                common_batch_clear(batch);
-                size_t n_tokens = 0;
-                for (end = begin; end < seqs.size() && end - begin < n_seq_max &&
-                        n_tokens + seqs[end].size() <= n_batch; ++end) {
-                    n_tokens += seqs[end].size();
-                    for (size_t pos = 0; pos < seqs[end].size(); ++pos) {
-                        common_batch_add(batch, seqs[end][pos], (llama_pos) pos, {(llama_seq_id) (end - begin)}, true);
-                    }
-                }
-                llama_memory_clear(llama_get_memory(ctx), true);
-                if (llama_decode(ctx, batch) != 0) {
-                    throw std::runtime_error("embedding decode failed");
-                }
-                for (size_t i = begin; i < end; ++i) {
-                    common_embd_normalize(llama_get_embeddings_seq(ctx, (llama_seq_id) (i - begin)), out[i].data(), dim, 2);
+        common_batch batch(ctx);
+        for (size_t begin = 0, end; begin < seqs.size(); begin = end) {
+            batch.clear();
+            for (end = begin; end < seqs.size() && end - begin < n_seq_max &&
+                    batch.size() + seqs[end].size() <= n_batch; ++end) {
+                for (size_t pos = 0; pos < seqs[end].size(); ++pos) {
+                    batch.add(seqs[end][pos], (llama_pos) pos, (llama_seq_id) (end - begin), true);
                 }
             }
-        } catch (...) {
-            llama_batch_free(batch);
-            throw;
+            llama_memory_clear(llama_get_memory(ctx), true);
+            if (llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) {
+                throw std::runtime_error("embedding decode failed");
+            }
+            for (size_t i = begin; i < end; ++i) {
+                common_embd_normalize(llama_get_embeddings_seq(ctx, (llama_seq_id) (i - begin)), out[i].data(), dim, 2);
+            }
         }
-        llama_batch_free(batch);
         return out;
     }
 
@@ -354,7 +346,9 @@ int premise_server(int argc, char ** argv) {
             g.index_path = index_path;
         }
         http.is_ready.store(true);
-        LOG_INF("premise: listening on %s\n", http.listening_address.c_str());
+        for (const auto & address : http.listening_addresses) {
+            LOG_INF("premise: listening on %s\n", address.c_str());
+        }
     } catch (const std::exception & e) {
         LOG_ERR("premise: %s\n", e.what());
         http.stop();
@@ -374,9 +368,7 @@ int premise_server(int argc, char ** argv) {
     }), TRUE);
 #endif
 
-    if (http.thread.joinable()) {
-        http.thread.join();
-    }
+    http.join();
     g.index.reset();
     g.model.reset();
     llama_backend_free();
